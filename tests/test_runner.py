@@ -245,3 +245,230 @@ def test_runner_evaluates_json_assertion(
 
     if "items" not in body:
         assert assertion["detail"] == "JSON field is missing: /items"
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_runner_attempts_cleanup_after_failure(monkeypatch, timeout):
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append((method, url))
+
+        if url == "/health":
+            if timeout:
+                raise httpx.ReadTimeout("Simulated timeout")
+            return httpx.Response(500)
+
+        return httpx.Response(204)
+
+    monkeypatch.setattr(httpx.Client, "request", fake_request)
+
+    plan = {
+        "plan_id": "cleanup-after-failure",
+        "steps": [
+            {
+                "id": "check-health",
+                "request": {"method": "GET", "path": "/health"},
+                "assertions": [
+                    {
+                        "type": "status_code",
+                        "equals": 200,
+                        "requirement_id": "DEMO-HEALTH",
+                    }
+                ],
+            }
+        ],
+        "cleanup": [
+            {
+                "id": "remove-user",
+                "request": {
+                    "method": "DELETE",
+                    "path": "/test-support/users",
+                    "params": {"email": "test@example.test"},
+                },
+            }
+        ],
+    }
+
+    results = run_plan(plan)
+
+    assert calls == [
+        ("GET", "/health"),
+        ("DELETE", "/test-support/users"),
+    ]
+
+    assert results[-1] == {
+        "step_id": "remove-user",
+        "status_code": 204,
+    }
+
+    if timeout:
+        assert results[0]["error"] == "Request timed out"
+    else:
+        assert results[0]["assertion_results"][0]["passed"] is False
+
+
+def test_runner_continues_cleanup_after_connection_error(monkeypatch):
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append((method, url))
+
+        if url == "/test-support/first":
+            raise httpx.ConnectError("Simulated cleanup failure")
+
+        return httpx.Response(200 if url == "/health" else 204)
+
+    monkeypatch.setattr(httpx.Client, "request", fake_request)
+
+    plan = {
+        "plan_id": "cleanup-resilience",
+        "steps": [
+            {
+                "id": "check-health",
+                "request": {"method": "GET", "path": "/health"},
+            }
+        ],
+        "cleanup": [
+            {
+                "id": "first-cleanup",
+                "request": {
+                    "method": "DELETE",
+                    "path": "/test-support/first",
+                },
+            },
+            {
+                "id": "second-cleanup",
+                "request": {
+                    "method": "DELETE",
+                    "path": "/test-support/second",
+                },
+            },
+        ],
+    }
+
+    results = run_plan(plan)
+
+    assert calls == [
+        ("GET", "/health"),
+        ("DELETE", "/test-support/first"),
+        ("DELETE", "/test-support/second"),
+    ]
+    assert results[1]["error"] == "Request failed: Simulated cleanup failure"
+    assert results[2]["status_code"] == 204        
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_failed_setup_skips_tests_but_runs_cleanup(monkeypatch, timeout):
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append(url)
+
+        if url == "/prepare":
+            if timeout:
+                raise httpx.ReadTimeout("Simulated timeout")
+            return httpx.Response(500)
+
+        return httpx.Response(204)
+
+    monkeypatch.setattr(httpx.Client, "request", fake_request)
+
+    plan = {
+        "plan_id": "setup-failure",
+        "setup": [
+            {
+                "id": "prepare",
+                "request": {"method": "POST", "path": "/prepare"},
+                "assertions": [
+                    {
+                        "type": "status_code",
+                        "equals": 201,
+                        "requirement_id": "DEMO-SETUP",
+                    }
+                ],
+            }
+        ],
+        "steps": [
+            {
+                "id": "check-health",
+                "request": {"method": "GET", "path": "/health"},
+            }
+        ],
+        "cleanup": [
+            {
+                "id": "cleanup",
+                "request": {"method": "DELETE", "path": "/cleanup"},
+            }
+        ],
+    }
+
+    results = run_plan(plan)
+
+    assert calls == ["/prepare", "/cleanup"]
+    assert results[1] == {
+        "step_id": "check-health",
+        "status": "skipped",
+        "reason": "Setup failed",
+    }
+    assert results[-1]["status_code"] == 204    
+
+
+def test_runner_executes_setup_steps_and_cleanup_in_order(monkeypatch):
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append((method, url))
+
+        status = {
+            "/prepare": 201,
+            "/health": 200,
+            "/cleanup": 204,
+        }[url]
+
+        return httpx.Response(status)
+
+    monkeypatch.setattr(httpx.Client, "request", fake_request)
+
+    plan = {
+        "plan_id": "complete-workflow",
+        "setup": [
+            {
+                "id": "prepare",
+                "request": {"method": "POST", "path": "/prepare"},
+                "assertions": [
+                    {
+                        "type": "status_code",
+                        "equals": 201,
+                        "requirement_id": "DEMO-SETUP",
+                    }
+                ],
+            }
+        ],
+        "steps": [
+            {
+                "id": "check-health",
+                "request": {"method": "GET", "path": "/health"},
+            }
+        ],
+        "cleanup": [
+            {
+                "id": "cleanup",
+                "request": {"method": "DELETE", "path": "/cleanup"},
+            }
+        ],
+    }
+
+    results = run_plan(plan)
+
+    assert calls == [
+        ("POST", "/prepare"),
+        ("GET", "/health"),
+        ("DELETE", "/cleanup"),
+    ]
+    assert [result["step_id"] for result in results] == [
+        "prepare",
+        "check-health",
+        "cleanup",
+    ]
+    assert results[0]["assertion_results"][0]["passed"] is True

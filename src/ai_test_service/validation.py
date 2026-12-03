@@ -17,12 +17,23 @@ def validate_plan(plan: dict) -> None:
 
 
     steps = plan.get("steps")
+
+    cleanup = plan.get("cleanup", [])
+
+    if not isinstance(cleanup, list):
+        raise ValueError("cleanup must be a list.")
+
+    setup = plan.get("setup", [])
+
+    if not isinstance(setup, list):
+        raise ValueError("setup must be a list.")
+
     seen_ids = set()
 
     if not isinstance(steps, list) or not steps:
         raise ValueError("The test plan must have a non-empty steps list.")
     
-    for step in steps:
+    for step in setup + steps + cleanup:
         if not isinstance(step, dict):
             raise ValueError("Each step must be an object.")
 

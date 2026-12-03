@@ -1,0 +1,65 @@
+{
+  "plan_id": "registration-with-cleanup",
+  "steps": [
+    {
+      "id": "create-user",
+      "request": {
+        "method": "POST",
+        "path": "/users",
+        "json": {
+          "email": "cleanup-demo@example.test",
+          "age": 18
+        }
+      },
+      "assertions": [
+        {
+          "type": "status_code",
+          "equals": 201,
+          "requirement_id": "DEMO-01"
+        }
+      ]
+    }
+  ],
+  "cleanup": [
+    {
+      "id": "delete-user",
+      "request": {
+        "method": "DELETE",
+        "path": "/test-support/users",
+        "params": {
+          "email": "cleanup-demo@example.test"
+        }
+      },
+      "assertions": [
+        {
+          "type": "status_code",
+          "equals": 204,
+          "requirement_id": "DEMO-CLEANUP"
+        }
+      ]
+    },
+    {
+      "id": "verify-user-removed",
+      "request": {
+        "method": "GET",
+        "path": "/users",
+        "params": {
+          "email": "cleanup-demo@example.test"
+        }
+      },
+      "assertions": [
+        {
+          "type": "status_code",
+          "equals": 200,
+          "requirement_id": "DEMO-CLEANUP"
+        },
+        {
+          "type": "json_equals",
+          "pointer": "/items",
+          "equals": [],
+          "requirement_id": "DEMO-CLEANUP"
+        }
+      ]
+    }
+  ]
+}

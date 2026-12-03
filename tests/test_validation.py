@@ -180,4 +180,44 @@ def test_accepts_json_equals_assertion():
             }
         ],
     })
+    
+def test_rejects_invalid_cleanup_request():
+    plan = {
+        "plan_id": "cleanup-example",
+        "steps": [
+            {
+                "id": "check-health",
+                "request": {"method": "GET", "path": "/health"},
+            }
+        ],
+        "cleanup": [
+            {
+                "id": "remove-user",
+                "request": {"method": "PATCH", "path": "/users"},
+            }
+        ],
+    }
 
+    with pytest.raises(ValueError, match="Supported methods"):
+        validate_plan(plan)
+
+
+def test_rejects_invalid_setup_before_execution():
+    plan = {
+        "plan_id": "setup-example",
+        "setup": [
+            {
+                "id": "prepare-user",
+                "request": {"method": "PATCH", "path": "/users"},
+            }
+        ],
+        "steps": [
+            {
+                "id": "check-health",
+                "request": {"method": "GET", "path": "/health"},
+            }
+        ],
+    }
+
+    with pytest.raises(ValueError, match="Supported methods"):
+        validate_plan(plan)

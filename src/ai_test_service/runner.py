@@ -20,88 +20,111 @@ def run_plan(plan: dict) -> list[dict]:
         follow_redirects=False,
         trust_env=False,
     ) as client:
-        for step in plan["steps"]:
-            request = step["request"]
+        setup_failed = False
+        for phase in ("setup", "steps", "cleanup"):
+            if phase == "steps" and setup_failed:
+                for step in plan["steps"]:
+                    results.append({
+                        "step_id": step["id"],
+                        "status": "skipped",
+                        "reason": "Setup failed",
+                    })
+                continue
+            for step in plan.get(phase, []):
+                request = step["request"]
+                try:
+                    response = client.request(
+                        method=request["method"],
+                        url=request["path"],
+                        params=request.get("params"),
+                        json=request.get("json")
+                    )
+                except httpx.TimeoutException:
+                    results.append({
+                        "step_id": step["id"],
+                        "error": "Request timed out",
+                    })
+                    if phase == "setup":
+                        setup_failed = True
+                    if phase != "cleanup":
+                        break
+                    continue
+                except httpx.RequestError as e:
+                    results.append({
+                        "step_id": step["id"],
+                        "error": f"Request failed: {str(e)}",
+                    })
+                    if phase == "setup":
+                        setup_failed = True
+                    if phase != "cleanup":
+                        break
+                    continue
 
-            try:
-                response = client.request(
-                    method=request["method"],
-                    url=request["path"],
-                    params=request.get("params"),
-                    json=request.get("json")
-                )
-            except httpx.TimeoutException:
-                results.append({
+                result = {
                     "step_id": step["id"],
-                    "error": "Request timed out",
-                })
-                break
-            except httpx.RequestError as e:
-                results.append({
-                    "step_id": step["id"],
-                    "error": f"Request failed: {str(e)}",
-                })
-                break
+                    "status_code": response.status_code
+                }
 
-            result = {
-                "step_id": step["id"],
-                "status_code": response.status_code
-            }
+                assertions = step.get("assertions", [])
 
-            assertions = step.get("assertions", [])
+                if assertions:
+                    assertion_results = []
 
-            if assertions:
-                assertion_results = []
+                    for assertion in assertions:
+                        expected = assertion["equals"]
+                        assertion_type = assertion["type"]
+                        detail = None
 
-                for assertion in assertions:
-                    expected = assertion["equals"]
-                    assertion_type = assertion["type"]
-                    detail = None
+                        if assertion_type == "status_code":
+                            actual = response.status_code
+                            passed = check_status_code(actual, expected)
 
-                    if assertion_type == "status_code":
-                        actual = response.status_code
-                        passed = check_status_code(actual, expected)
-
-                    else:
-                        pointer = assertion["pointer"]
-
-                        try:
-                            body = response.json()
-                        except ValueError:
-                            actual = None
-                            passed = False
-                            detail = "Response is not valid JSON."
                         else:
-                            if not isinstance(body, dict):
+                            pointer = assertion["pointer"]
+
+                            try:
+                                body = response.json()
+                            except ValueError:
                                 actual = None
                                 passed = False
-                                detail = "Response JSON must be an object."
+                                detail = "Response is not valid JSON."
                             else:
-                                try:
-                                    actual = get_json_field(body, pointer)
-                                except KeyError:
+                                if not isinstance(body, dict):
                                     actual = None
                                     passed = False
-                                    detail = f"JSON field is missing: {pointer}"
+                                    detail = "Response JSON must be an object."
                                 else:
-                                    passed = check_json_equals(
-                                        body, pointer, expected
-                                    )
+                                    try:
+                                        actual = get_json_field(body, pointer)
+                                    except KeyError:
+                                        actual = None
+                                        passed = False
+                                        detail = f"JSON field is missing: {pointer}"
+                                    else:
+                                        passed = check_json_equals(
+                                            body, pointer, expected
+                                        )
 
-                    assertion_result = {
-                        "requirement_id": assertion["requirement_id"],
-                        "expected": expected,
-                        "actual": actual,
-                        "passed": passed,
-                    }
+                        assertion_result = {
+                            "requirement_id": assertion["requirement_id"],
+                            "expected": expected,
+                            "actual": actual,
+                            "passed": passed,
+                        }
 
-                    if detail:
-                        assertion_result["detail"] = detail
+                        if detail:
+                            assertion_result["detail"] = detail
 
-                    assertion_results.append(assertion_result)
+                        assertion_results.append(assertion_result)
 
-                result["assertion_results"] = assertion_results
+                    result["assertion_results"] = assertion_results
 
-            results.append(result)
+                results.append(result)
+                if phase == "setup" and any(
+                    not assertion["passed"]
+                    for assertion in result.get("assertion_results", [])
+                ):
+                    setup_failed = True
+                    break
 
     return results
