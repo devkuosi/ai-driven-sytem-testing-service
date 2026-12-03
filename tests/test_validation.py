@@ -1,6 +1,7 @@
 import pytest
 
 from ai_test_service.validation import validate_plan
+from ai_test_service.validation import validate_target
 
 def test_validate_plan_valid():
     plan = {
@@ -221,3 +222,41 @@ def test_rejects_invalid_setup_before_execution():
 
     with pytest.raises(ValueError, match="Supported methods"):
         validate_plan(plan)
+
+@pytest.mark.parametrize(
+    "timeout",
+    [0, -1, "5", None, True, float("inf"), float("nan")],
+)
+def test_rejects_invalid_target_timeout(timeout):
+    with pytest.raises(ValueError, match="timeout_seconds must be a positive finite number."):
+        validate_target({
+            "target_id": "demo-users-api",
+            "timeout_seconds": timeout,
+        })
+
+
+def test_accepts_valid_target_timeout():
+    validate_target({
+        "target_id": "demo-users-api",
+        "base_url": "http://127.0.0.1:8001",
+        "timeout_seconds": 5,
+    })
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "ftp://example.test",
+        "http://",
+        "http://example.test/users",
+        "http://example.test?token=secret",
+        "http://user:password@example.test",
+        "http://example.test:wrong",
+    ],
+)
+def test_rejects_invalid_target_url(base_url):
+    with pytest.raises(ValueError):
+        validate_target({
+            "target_id": "demo-users-api",
+            "base_url": base_url,
+            "timeout_seconds": 5,
+        })           

@@ -1,9 +1,9 @@
 import httpx
 
 from ai_test_service.assertions import check_status_code, check_json_equals, get_json_field
-from ai_test_service.validation import validate_plan
+from ai_test_service.validation import validate_plan, validate_target
 
-def run_plan(plan: dict) -> list[dict]:
+def run_plan(plan: dict, target: dict | None = None) -> list[dict]:
     """ Execute basic requests aigainst the local demontration API.
 
     Args:
@@ -12,11 +12,18 @@ def run_plan(plan: dict) -> list[dict]:
     Returns:
         list[dict]: A list of responses for each step in the plan.
     """
+    if target is None:
+        target = {
+            "target_id": "demo-users-api",
+            "base_url": "http://127.0.0.1:8001",
+            "timeout_seconds": 5,
+        }
+    validate_target(target)
     validate_plan(plan)
     results = []
     with httpx.Client(
-        base_url="http://localhost:8001",
-        timeout=5,
+        base_url=target["base_url"],
+        timeout=target["timeout_seconds"],
         follow_redirects=False,
         trust_env=False,
     ) as client:

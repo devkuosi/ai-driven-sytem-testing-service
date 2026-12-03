@@ -472,3 +472,64 @@ def test_runner_executes_setup_steps_and_cleanup_in_order(monkeypatch):
         "cleanup",
     ]
     assert results[0]["assertion_results"][0]["passed"] is True
+
+def test_runner_uses_target_configuration(monkeypatch):
+    observed = {}
+
+    def fake_request(self, method, url, **kwargs):
+        observed["base_url"] = str(self.base_url)
+        observed["timeout"] = self.timeout.read
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx.Client, "request", fake_request)
+
+    plan = {
+        "plan_id": "health",
+        "steps": [
+            {
+                "id": "check-health",
+                "request": {"method": "GET", "path": "/health"},
+            }
+        ],
+    }
+
+    target = {
+        "target_id": "another-test-target",
+        "base_url": "http://127.0.0.1:9000",
+        "timeout_seconds": 2,
+    }
+
+    run_plan(plan, target)
+
+    assert observed["base_url"] == "http://127.0.0.1:9000"
+    assert observed["timeout"] == 2
+
+def test_runner_rejects_invalid_target_before_sending_requests(monkeypatch):
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append((method, url))
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx.Client, "request", fake_request)
+
+    plan = {
+        "plan_id": "health-check",
+        "steps": [
+            {
+                "id": "check-health",
+                "request": {"method": "GET", "path": "/health"},
+            }
+        ],
+    }
+
+    target = {
+        "target_id": "demo",
+        "base_url": "ftp://localhost",
+        "timeout_seconds": 5,
+    }
+
+    with pytest.raises(ValueError, match="only scheme, host"):
+        run_plan(plan, target)
+
+    assert calls == []

@@ -1,3 +1,6 @@
+import math
+from urllib.parse import urlsplit
+
 def validate_plan(plan: dict) -> None:
     """
     Validate a test plan dictionary.
@@ -114,3 +117,51 @@ def validate_plan(plan: dict) -> None:
 
                 if "equals" not in assertion:
                     raise ValueError("JSON assertion must contain equals.")
+
+def validate_target(target: dict) -> None:
+    """Check the target identifier and request timeout."""
+    if not isinstance(target, dict):
+        raise ValueError("Target configuration must be a JSON object.")
+
+    target_id = target.get("target_id")
+
+    if not isinstance(target_id, str) or not target_id.strip():
+        raise ValueError("target_id must be a non-empty string.")
+
+    timeout = target.get("timeout_seconds")
+
+    if (
+        type(timeout) not in (int, float)
+        or not math.isfinite(timeout)
+        or timeout <= 0
+    ):
+        raise ValueError("timeout_seconds must be a positive finite number.")                
+    
+    base_url = target.get("base_url")
+
+    if (
+        not isinstance(base_url, str)
+        or not base_url
+        or any(character.isspace() for character in base_url)
+        or "\\" in base_url
+    ):
+        raise ValueError("base_url must be a valid HTTP or HTTPS origin.")
+
+    try:
+        parsed = urlsplit(base_url)
+        port = parsed.port
+    except ValueError:
+        raise ValueError("base_url contains an invalid host or port.") from None
+
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path
+        or "?" in base_url
+        or "#" in base_url
+        or parsed.netloc.endswith(":")
+        or port == 0
+    ):
+        raise ValueError("base_url must contain only scheme, host, and optional port.")
