@@ -20,6 +20,18 @@ def run_plan(plan: dict, target: dict | None = None) -> list[dict]:
         }
     validate_target(target)
     validate_plan(plan)
+    
+    total_steps = sum(
+        len(plan.get(phase, []))
+        for phase in ("setup", "steps", "cleanup")
+    )
+    max_steps = target.get("max_steps", 20)
+
+    if total_steps > max_steps:
+        raise ValueError(
+            f"Plan contains {total_steps} steps; "
+            f"max_steps allows {max_steps}."
+        )
     results = []
     with httpx.Client(
         base_url=target["base_url"],

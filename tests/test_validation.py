@@ -260,3 +260,55 @@ def test_rejects_invalid_target_url(base_url):
             "base_url": base_url,
             "timeout_seconds": 5,
         })           
+
+def test_validate_target_rejects_zero_max_steps():
+    target = {
+        "target_id": "demo",
+        "base_url": "http://localhost:8001",
+        "timeout_seconds": 5,
+        "max_steps": 0,
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="max_steps must be a positive integer",
+    ):
+        validate_target(target)
+
+def test_validate_target_rejects_boolean_max_steps():
+    target = {
+        "target_id": "demo",
+        "base_url": "http://localhost:8001",
+        "timeout_seconds": 5,
+        "max_steps": True,
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="max_steps must be a positive integer",
+    ):
+        validate_target(target)        
+
+def test_validate_target_rejects_negative_max_steps():
+    target = {
+        "target_id": "demo",
+        "base_url": "http://localhost:8001",
+        "timeout_seconds": 5,
+        "max_steps": -1,
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="max_steps must be a positive integer",
+    ):
+        validate_target(target)
+
+def test_validate_target_accepts_valid_max_steps():
+    target = {
+        "target_id": "demo",
+        "base_url": "http://localhost:8001",
+        "timeout_seconds": 5,
+        "max_steps": 3,
+    }
+
+    validate_target(target)

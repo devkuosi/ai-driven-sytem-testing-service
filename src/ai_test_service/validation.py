@@ -165,3 +165,8 @@ def validate_target(target: dict) -> None:
         or port == 0
     ):
         raise ValueError("base_url must contain only scheme, host, and optional port.")
+
+    max_steps = target.get("max_steps", 20)
+
+    if type(max_steps) is not int or max_steps <= 0:
+        raise ValueError("max_steps must be a positive integer.")

@@ -533,3 +533,96 @@ def test_runner_rejects_invalid_target_before_sending_requests(monkeypatch):
         run_plan(plan, target)
 
     assert calls == []
+
+def test_runner_rejects_oversized_plan_before_sending_requests(monkeypatch):
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append((method, url))
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx.Client, "request", fake_request)
+
+    plan = {
+        "plan_id": "too-many-steps",
+        "setup": [
+            {
+                "id": "prepare",
+                "request": {"method": "POST", "path": "/prepare"},
+            }
+        ],
+        "steps": [
+            {
+                "id": "check-health",
+                "request": {"method": "GET", "path": "/health"},
+            }
+        ],
+        "cleanup": [
+            {
+                "id": "clean",
+                "request": {"method": "DELETE", "path": "/cleanup"},
+            }
+        ],
+    }
+
+    target = {
+        "target_id": "demo",
+        "base_url": "http://localhost:8001",
+        "timeout_seconds": 5,
+        "max_steps": 2,
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="Plan contains 3 steps; max_steps allows 2.",
+    ):
+        run_plan(plan, target)
+
+    assert calls == []    
+
+def test_runner_accepts_plan_at_step_limit(monkeypatch):
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append((method, url))
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx.Client, "request", fake_request)
+
+    plan = {
+        "plan_id": "at-step-limit",
+        "setup": [
+            {
+                "id": "prepare",
+                "request": {"method": "POST", "path": "/prepare"},
+            }
+        ],
+        "steps": [
+            {
+                "id": "check-health",
+                "request": {"method": "GET", "path": "/health"},
+            }
+        ],
+        "cleanup": [
+            {
+                "id": "clean",
+                "request": {"method": "DELETE", "path": "/cleanup"},
+            }
+        ],
+    }
+
+    target = {
+        "target_id": "demo",
+        "base_url": "http://localhost:8001",
+        "timeout_seconds": 5,
+        "max_steps": 3,
+    }
+
+    results = run_plan(plan, target)
+
+    assert calls == [
+        ("POST", "/prepare"),
+        ("GET", "/health"),
+        ("DELETE", "/cleanup"),
+    ]
+    assert len(results) == 3    
