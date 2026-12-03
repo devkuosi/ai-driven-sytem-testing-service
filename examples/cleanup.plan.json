@@ -1,5 +1,8 @@
 {
   "plan_id": "registration-with-cleanup",
+  "variables": {
+    "email": {"generator": "email"}
+  },
   "steps": [
     {
       "id": "create-user",
@@ -7,7 +10,7 @@
         "method": "POST",
         "path": "/users",
         "json": {
-          "email": "cleanup-demo@example.test",
+          "email": "{{email}}",
           "age": 18
         }
       },
@@ -27,7 +30,7 @@
         "method": "DELETE",
         "path": "/test-support/users",
         "params": {
-          "email": "cleanup-demo@example.test"
+          "email": "{{email}}"
         }
       },
       "assertions": [
@@ -44,7 +47,7 @@
         "method": "GET",
         "path": "/users",
         "params": {
-          "email": "cleanup-demo@example.test"
+          "email": "{{email}}"
         }
       },
       "assertions": [

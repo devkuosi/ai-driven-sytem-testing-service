@@ -625,4 +625,87 @@ def test_runner_accepts_plan_at_step_limit(monkeypatch):
         ("GET", "/health"),
         ("DELETE", "/cleanup"),
     ]
-    assert len(results) == 3    
+    assert len(results) == 3   
+
+def test_runner_reuses_generated_email_for_cleanup(monkeypatch):
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append((method, url, kwargs))
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx.Client, "request", fake_request)
+
+    plan = {
+        "plan_id": "generated-email",
+        "variables": {
+            "email": {"generator": "email"},
+        },
+        "steps": [
+            {
+                "id": "register",
+                "request": {
+                    "method": "POST",
+                    "path": "/users",
+                    "json": {"email": "{{email}}", "age": 18},
+                },
+            }
+        ],
+        "cleanup": [
+            {
+                "id": "remove-user",
+                "request": {
+                    "method": "DELETE",
+                    "path": "/test-support/users",
+                    "params": {"email": "{{email}}"},
+                },
+            }
+        ],
+    }
+
+    run_plan(plan)
+
+    assert len(calls) == 2
+
+    registration_email = calls[0][2]["json"]["email"]
+    cleanup_email = calls[1][2]["params"]["email"]
+
+    assert registration_email.startswith("test-")
+    assert registration_email.endswith("@example.test")
+    assert cleanup_email == registration_email
+
+    # The original plan keeps its placeholder for future runs.
+    assert plan["steps"][0]["request"]["json"]["email"] == "{{email}}"
+
+
+def test_runner_rejects_unknown_variable_before_sending_requests(monkeypatch):
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append((method, url))
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx.Client, "request", fake_request)
+
+    plan = {
+        "plan_id": "unknown-variable",
+        "steps": [
+            {
+                "id": "check-health",
+                "request": {"method": "GET", "path": "/health"},
+            },
+            {
+                "id": "register",
+                "request": {
+                    "method": "POST",
+                    "path": "/users",
+                    "json": {"email": "{{missing_email}}", "age": 18},
+                },
+            },
+        ],
+    }
+
+    with pytest.raises(ValueError, match="Unknown variable: missing_email"):
+        run_plan(plan)
+
+    assert calls == []

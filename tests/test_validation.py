@@ -312,3 +312,23 @@ def test_validate_target_accepts_valid_max_steps():
     }
 
     validate_target(target)
+
+def test_validate_plan_rejects_unsupported_variable_generator():
+    plan = {
+        "plan_id": "invalid-generator",
+        "variables": {
+            "email": {"generator": "unknown"},
+        },
+        "steps": [
+            {
+                "id": "check-health",
+                "request": {"method": "GET", "path": "/health"},
+            }
+        ],
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="Unsupported variable definition: email",
+    ):
+        validate_plan(plan)    

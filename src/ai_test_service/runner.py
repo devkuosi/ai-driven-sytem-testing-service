@@ -1,6 +1,7 @@
 import httpx
 
 from ai_test_service.assertions import check_status_code, check_json_equals, get_json_field
+from ai_test_service.test_data import build_variables, resolve_variables
 from ai_test_service.validation import validate_plan, validate_target
 
 def run_plan(plan: dict, target: dict | None = None) -> list[dict]:
@@ -20,7 +21,7 @@ def run_plan(plan: dict, target: dict | None = None) -> list[dict]:
         }
     validate_target(target)
     validate_plan(plan)
-    
+
     total_steps = sum(
         len(plan.get(phase, []))
         for phase in ("setup", "steps", "cleanup")
@@ -32,6 +33,21 @@ def run_plan(plan: dict, target: dict | None = None) -> list[dict]:
             f"Plan contains {total_steps} steps; "
             f"max_steps allows {max_steps}."
         )
+    # Generate variables once for this run.
+    variables = build_variables(plan.get("variables", {}))
+
+    # Replace placeholders across all three phases.
+    plan = {
+        **plan,
+        **{
+            phase: resolve_variables(plan.get(phase, []), variables)
+            for phase in ("setup", "steps", "cleanup")
+        },
+    }
+
+    # Validate the resolved plan before sending requests.
+    validate_plan(plan)
+
     results = []
     with httpx.Client(
         base_url=target["base_url"],

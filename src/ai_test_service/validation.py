@@ -18,6 +18,17 @@ def validate_plan(plan: dict) -> None:
     if not isinstance(plan_id, str) or not plan_id.strip():
         raise ValueError("The test plan must have a non-empty plan_id string.")
 
+    variables = plan.get("variables", {})
+
+    if not isinstance(variables, dict):
+        raise ValueError("variables must be an object.")
+
+    for name, definition in variables.items():
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("Variable names must be non-empty strings.")
+
+        if definition != {"generator": "email"}:
+            raise ValueError(f"Unsupported variable definition: {name}")
 
     steps = plan.get("steps")
 
