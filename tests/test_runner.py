@@ -709,3 +709,118 @@ def test_runner_rejects_unknown_variable_before_sending_requests(monkeypatch):
         run_plan(plan)
 
     assert calls == []
+
+def test_runner_records_skipped_steps_after_timeout(monkeypatch):
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append((method, url))
+
+        if url == "/slow":
+            raise httpx.ReadTimeout("Request timed out")
+
+        return httpx.Response(204)
+
+    monkeypatch.setattr(httpx.Client, "request", fake_request)
+
+    plan = {
+        "plan_id": "timeout-with-skipped-step",
+        "steps": [
+            {
+                "id": "slow-request",
+                "request": {"method": "GET", "path": "/slow"},
+            },
+            {
+                "id": "check-health",
+                "request": {"method": "GET", "path": "/health"},
+            },
+        ],
+        "cleanup": [
+            {
+                "id": "clean",
+                "request": {"method": "DELETE", "path": "/cleanup"},
+            }
+        ],
+    }
+
+    results = run_plan(plan)
+
+    assert calls == [
+        ("GET", "/slow"),
+        ("DELETE", "/cleanup"),
+    ]
+
+    assert results == [
+        {"step_id": "slow-request", "error": "Request timed out"},
+        {
+            "step_id": "check-health",
+            "status": "skipped",
+            "reason": "Previous request failed",
+        },
+        {"step_id": "clean", "status_code": 204},
+    ]
+
+def test_runner_records_skipped_steps_after_setup_assertion_failure(
+    monkeypatch,
+):
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append((method, url))
+        return httpx.Response(500 if url == "/prepare" else 204)
+
+    monkeypatch.setattr(httpx.Client, "request", fake_request)
+
+    plan = {
+        "plan_id": "failed-setup",
+        "setup": [
+            {
+                "id": "prepare",
+                "request": {"method": "POST", "path": "/prepare"},
+                "assertions": [
+                    {
+                        "type": "status_code",
+                        "equals": 201,
+                        "requirement_id": "DEMO-SETUP",
+                    }
+                ],
+            },
+            {
+                "id": "prepare-more",
+                "request": {"method": "POST", "path": "/prepare-more"},
+            },
+        ],
+        "steps": [
+            {
+                "id": "check-health",
+                "request": {"method": "GET", "path": "/health"},
+            }
+        ],
+        "cleanup": [
+            {
+                "id": "clean",
+                "request": {"method": "DELETE", "path": "/cleanup"},
+            }
+        ],
+    }
+
+    results = run_plan(plan)
+
+    assert calls == [
+        ("POST", "/prepare"),
+        ("DELETE", "/cleanup"),
+    ]
+    assert results[0]["assertion_results"][0]["passed"] is False
+    assert results[1:] == [
+        {
+            "step_id": "prepare-more",
+            "status": "skipped",
+            "reason": "Previous setup assertion failed",
+        },
+        {
+            "step_id": "check-health",
+            "status": "skipped",
+            "reason": "Setup failed",
+        },
+        {"step_id": "clean", "status_code": 204},
+    ]        

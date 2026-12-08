@@ -65,7 +65,7 @@ def run_plan(plan: dict, target: dict | None = None) -> list[dict]:
                         "reason": "Setup failed",
                     })
                 continue
-            for step in plan.get(phase, []):
+            for step_index, step in enumerate(plan.get(phase, [])):
                 request = step["request"]
                 try:
                     response = client.request(
@@ -82,6 +82,14 @@ def run_plan(plan: dict, target: dict | None = None) -> list[dict]:
                     if phase == "setup":
                         setup_failed = True
                     if phase != "cleanup":
+                        remaining_steps = plan.get(phase, [])[step_index + 1:]
+
+                        for remaining_step in remaining_steps:
+                            results.append({
+                                "step_id": remaining_step["id"],
+                                "status": "skipped",
+                                "reason": "Previous request failed",
+                            })
                         break
                     continue
                 except httpx.RequestError as e:
@@ -156,10 +164,17 @@ def run_plan(plan: dict, target: dict | None = None) -> list[dict]:
 
                 results.append(result)
                 if phase == "setup" and any(
-                    not assertion["passed"]
-                    for assertion in result.get("assertion_results", [])
+                    not a["passed"]
+                    for a in result.get("assertion_results", [])
                 ):
                     setup_failed = True
+
+                    for remaining_step in plan["setup"][step_index + 1:]:
+                        results.append({
+                            "step_id": remaining_step["id"],
+                            "status": "skipped",
+                            "reason": "Previous setup assertion failed",
+                        })
                     break
 
     return results
